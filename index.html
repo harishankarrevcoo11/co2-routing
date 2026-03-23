@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CO₂ Transport Routing</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --navy:#0f1f3d;--navy2:#1b3a6b;--blue:#2563eb;--blue-lt:#dbeafe;
+  --green:#16a34a;--green-lt:#dcfce7;--orange:#ea580c;--purple:#7c3aed;
+  --red:#dc2626;--amber:#d97706;
+  --g0:#f8fafc;--g1:#f1f5f9;--g2:#e2e8f0;--g3:#cbd5e1;--g4:#94a3b8;
+  --g5:#64748b;--g6:#475569;--g7:#334155;--g8:#1e293b;--white:#fff;
+  --font:'Segoe UI',system-ui,sans-serif;--mono:'Consolas',monospace;
+  --r:8px;--rl:12px;
+}
+body{font-family:var(--font);background:var(--g0);color:var(--g8);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* TOPBAR */
+.topbar{background:#e8f5e9;height:64px;display:flex;align-items:center;padding:0 16px;gap:12px;flex-shrink:0;border-bottom:1px solid #c8e6c9}
+.t-icon{width:26px;height:26px;background:var(--blue);border-radius:6px;display:flex;align-items:center;justify-content:center}
+.t-icon svg{width:14px;height:14px}
+.t-dots{display:flex;align-items:center;gap:5px;margin-left:16px}
+.t-dot{width:7px;height:7px;border-radius:50%;background:var(--g5)}
+.t-dot.on{background:#22c55e}
+.t-lbl{font-size:11px;color:#2e7d32}
+.t-sp{flex:1}
+.t-btn{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.06);border:1px solid rgba(0,0,0,.12);color:#1b5e20;padding:5px 13px;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer;font-family:var(--font)}
+.t-btn:hover{background:rgba(0,0,0,.1)}
+.t-btn svg{width:13px;height:13px}
+
+/* MAIN 3-COL */
+.main{display:grid;grid-template-columns:300px 1fr 280px;height:calc(100vh - 64px);overflow:hidden}
+
+/* PANELS */
+.panel{background:var(--white);display:flex;flex-direction:column;overflow:hidden}
+.panel-l{border-right:1px solid var(--g2)}
+.panel-r{border-left:1px solid var(--g2);overflow-y:auto}
+
+/* MAP */
+.map-wrap{position:relative;height:100%}
+#map{width:100%;height:100%}
+.map-badge{position:absolute;top:10px;right:10px;background:var(--navy);color:#fff;font-size:11px;font-weight:500;padding:5px 12px;border-radius:20px;z-index:999}
+.map-ctrl{position:absolute;bottom:16px;left:16px;right:16px;background:var(--white);border-radius:var(--rl);padding:10px 14px;border:1px solid var(--g2);display:flex;align-items:center;gap:12px;z-index:999}
+.ctrl-lbl{font-size:12px;color:var(--g5);white-space:nowrap;font-weight:500}
+.ctrl-val{font-size:13px;font-weight:600;color:var(--navy);min-width:55px;text-align:right}
+.map-legend{position:absolute;bottom:72px;left:12px;background:var(--white);border:1px solid var(--g2);border-radius:var(--r);z-index:999;min-width:160px;overflow:hidden}
+.leg-head{display:flex;align-items:center;justify-content:space-between;padding:6px 11px;cursor:pointer;background:var(--g0);border-bottom:1px solid var(--g2);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:var(--g5)}
+.leg-body{padding:7px 11px;display:none}
+.leg-body.open{display:block}
+.leg-row{display:flex;align-items:center;gap:7px;padding:2px 0;font-size:11px;color:var(--g6)}
+.leg-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+
+/* SECTION */
+.sec{padding:12px 14px;border-bottom:1px solid var(--g2);flex-shrink:0}
+.sec-t{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--g4);margin-bottom:9px}
+
+/* EMITTER CARD */
+.em-card{background:var(--g0);border:1px solid var(--g2);border-radius:var(--r);padding:10px 12px}
+.em-name{font-size:14px;font-weight:500;color:var(--g8)}
+.em-sub{font-size:11px;color:var(--g5);margin-top:2px}
+.em-pill{display:inline-flex;align-items:center;gap:4px;background:#fff3eb;color:var(--orange);font-size:11px;font-weight:500;padding:2px 8px;border-radius:20px;margin-top:6px}
+
+/* RT GRID */
+.rt-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.rt-card{background:var(--g0);border:1px solid var(--g2);border-radius:var(--r);padding:8px 10px}
+.rt-lbl{font-size:10px;color:var(--g4);font-weight:500}
+.rt-name{font-size:12px;font-weight:500;color:var(--g8);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt-km{font-size:11px;color:var(--g5);margin-top:1px}
+
+/* OFFTAKE LIST */
+.ot-hdr{display:flex;align-items:center;justify-content:space-between;padding:8px 14px 4px;flex-shrink:0}
+.ot-t{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--g4)}
+.ot-cnt{font-size:11px;font-weight:600;background:var(--blue-lt);color:var(--blue);padding:2px 7px;border-radius:20px}
+.ot-list{flex:1;overflow-y:auto;padding:0 14px 8px}
+.ot-row{display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:var(--r);cursor:pointer;border:1px solid transparent;margin-bottom:3px;transition:background .1s}
+.ot-row:hover{background:var(--g0);border-color:var(--g2)}
+.ot-row.sel{background:var(--blue-lt);border-color:#bfdbfe}
+.ot-info{flex:1;min-width:0}
+.ot-name{font-size:13px;font-weight:500;color:var(--g8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ot-meta{font-size:11px;color:var(--g5);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ot-right{text-align:right;flex-shrink:0}
+.ot-km{font-size:13px;font-weight:600;color:var(--g7)}
+.ot-co2{font-size:10px;color:var(--green);font-weight:500;margin-top:1px}
+.hint-box{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 16px;color:var(--g4);font-size:12px;text-align:center;gap:8px}
+.hint-icon{width:32px;height:32px;opacity:.3}
+
+/* ROUTES */
+.routes-panel{border-top:1px solid var(--g2);padding:11px 14px;flex-shrink:0;max-height:250px;overflow-y:auto}
+.routes-t{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--g4);margin-bottom:9px}
+.r-item{margin-bottom:7px;border-radius:7px;border:1px solid transparent;padding:3px;transition:background .12s}
+.r-item.clickable{cursor:pointer}
+.r-item.clickable:hover{background:var(--g0);border-color:var(--g2)}
+.r-top{display:flex;align-items:center;gap:7px}
+.r-badge{font-size:10px;font-weight:600;color:#fff;padding:2px 6px;border-radius:4px;flex-shrink:0;font-family:var(--mono)}
+.r-desc{font-size:11px;color:var(--g5);flex:1}
+.r-right{text-align:right;flex-shrink:0}
+.r-km{font-size:14px;font-weight:600}
+.r-sub{font-size:10px;color:var(--g4);margin-top:1px}
+.r-bar{height:3px;background:var(--g2);border-radius:2px;margin:4px 0 0 28px}
+.r-fill{height:3px;border-radius:2px}
+
+/* FILTER */
+.filter-select{width:100%;font-size:12px;padding:6px 8px;border:1px solid var(--g2);border-radius:7px;font-family:var(--font);color:var(--g7);background:var(--white)}
+.cont-btns{display:flex;flex-wrap:wrap;gap:5px}
+.cont-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:20px;cursor:pointer;border:1.5px solid;font-family:var(--font);transition:all .12s}
+
+/* MODAL */
+.modal-bg{position:fixed;inset:0;background:rgba(15,31,61,.55);display:flex;align-items:center;justify-content:center;z-index:9999}
+.modal-bg.hidden{display:none}
+.modal{background:var(--white);border-radius:16px;width:520px;max-height:88vh;overflow-y:auto;border:1px solid var(--g2);box-shadow:0 20px 60px rgba(15,31,61,.18)}
+.modal-head{padding:22px 22px 0}
+.modal-title{font-size:16px;font-weight:600;color:var(--g8);margin-bottom:3px}
+.modal-sub{font-size:12px;color:var(--g4)}
+.modal-body{padding:18px 22px}
+.up-cards{display:flex;flex-direction:column;gap:9px;margin-bottom:14px}
+.up-card{display:flex;align-items:center;gap:12px;border:1px solid var(--g2);border-radius:10px;padding:12px 14px;transition:border-color .15s}
+.up-card.done{border-color:#22c55e;background:#f0fdf4}
+.up-icon{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px}
+.up-text{flex:1;min-width:0}
+.up-label{font-size:13px;font-weight:500;color:var(--g8)}
+.up-file{font-size:11px;color:var(--green);margin-top:2px;display:none}
+.up-btn{font-size:11px;font-weight:500;color:var(--navy2);border:1px solid var(--g2);border-radius:6px;padding:5px 11px;cursor:pointer;font-family:var(--font);background:var(--white);flex-shrink:0;white-space:nowrap}
+.up-btn:hover{background:var(--g0)}
+.up-btn.done{color:var(--green);border-color:#86efac;background:#f0fdf4}
+.file-hint{font-size:11px;color:var(--g4);display:flex;align-items:center;gap:5px;margin-bottom:14px}
+.col-sec{border-top:1px solid var(--g1);padding-top:14px;display:none}
+.col-sec.open{display:block}
+.col-sec-t{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:var(--g4);margin-bottom:10px}
+.col-group{margin-bottom:12px}
+.col-group-t{font-size:11px;font-weight:600;color:var(--g6);margin-bottom:6px}
+.col-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.col-item label{font-size:10px;color:var(--g4);display:block;margin-bottom:2px}
+.col-sel{width:100%;font-size:11px;padding:4px 6px;border:1px solid var(--g2);border-radius:5px;font-family:var(--font);color:var(--g7)}
+.modal-foot{display:flex;gap:8px;padding:14px 22px;border-top:1px solid var(--g1);justify-content:flex-end;position:sticky;bottom:0;background:var(--white)}
+.btn{padding:7px 17px;border-radius:7px;font-size:13px;font-weight:500;cursor:pointer;font-family:var(--font);border:1px solid var(--g2);background:var(--white);color:var(--g7)}
+.btn:hover{background:var(--g0)}
+.btn-p{background:var(--navy2);color:#fff;border-color:var(--navy2)}
+.btn-p:hover{background:var(--navy)}
+
+/* TOOLTIP */
+.rich-tip{background:white!important;border:1px solid var(--g2)!important;border-radius:9px!important;box-shadow:0 4px 20px rgba(0,0,0,.12)!important;padding:8px 12px!important}
+.rich-tip::before{display:none!important}
+.leaflet-tooltip.rich-tip{color:var(--g8)}
+.leaflet-container{font-family:var(--font)}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <img src="logo.png" alt="Company Logo" id="companyLogo"
+    style="height:52px;max-width:200px;object-fit:contain;border-radius:4px"
+    onerror="this.style.display='none'">
+
+  <div id="dot-em" style="display:none"></div>
+  <div id="dot-ot" style="display:none"></div>
+  <div id="dot-rt" style="display:none"></div>
+  <div class="t-sp"></div>
+  <button class="t-btn" onclick="openModal()">
+    <svg viewBox="0 0 14 14" fill="none"><path d="M7 1v8M4 4l3-3 3 3M2 10v2a1 1 0 001 1h8a1 1 0 001-1v-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Load data
+  </button>
+</div>
+
+<div class="main">
+
+  <!-- LEFT PANEL -->
+  <div class="panel panel-l">
+    <div class="sec">
+      <div class="sec-t">Nearest rail terminals</div>
+      <div class="rt-grid">
+        <div class="rt-card"><div class="rt-lbl">Near emitter (RT-E)</div><div class="rt-name" id="rtEName">—</div><div class="rt-km" id="rtEKm"></div></div>
+        <div class="rt-card"><div class="rt-lbl">Near offtake (RT-O)</div><div class="rt-name" id="rtOName">—</div><div class="rt-km" id="rtOKm">Select an offtake</div></div>
+      </div>
+    </div>
+    <div class="ot-hdr">
+      <span class="ot-t">Offtakes within radius</span>
+      <span class="ot-cnt" id="otCount">0</span>
+    </div>
+    <div class="ot-list" id="otList">
+      <div class="hint-box">
+        <svg class="hint-icon" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="2"/><path d="M18 10v10M18 24v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Click an emitter on the map
+      </div>
+    </div>
+    <div class="routes-panel" id="routesPanel" style="display:none">
+      <div class="routes-t">Route distances</div>
+      <div id="routeRows"></div>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div class="map-wrap">
+    <div id="map"></div>
+    <div class="map-legend">
+      <div class="leg-head" onclick="toggleLegend()">Legend <span id="legArrow">▲</span></div>
+      <div class="leg-body" id="legBody">
+        <div class="leg-row"><div class="leg-dot" style="background:#ea580c;box-shadow:0 0 0 2px #ea580c"></div>Selected emitter</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#ea580c;opacity:.3"></div>Other emitters</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#00e676;box-shadow:0 0 0 2px #00c853"></div>Onshore offtake</div>
+        <div class="leg-row"><div style="width:10px;height:10px;background:#00e676;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 0 0 2px #00c853;flex-shrink:0"></div>Offshore offtake</div>
+        <div class="leg-row"><svg width="13" height="13" viewBox="0 0 24 24" style="flex-shrink:0"><path d="M12,2L14.5,9.5L22,9.5L16,14L18.5,21.5L12,17L5.5,21.5L8,14L2,9.5L9.5,9.5Z" fill="#00c853" stroke="#fff" stroke-width="1.5"/></svg>Transport hub</div>
+        <div class="leg-row"><div style="width:9px;height:9px;background:#1565c0;transform:rotate(45deg);border:1.5px solid #fff;flex-shrink:0"></div>Rail terminal</div>
+        <div class="leg-row"><div style="width:11px;height:11px;background:#ff6f00;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 0 0 2px #ff6f00;flex-shrink:0"></div>Nearest terminal</div>
+      </div>
+    </div>
+    <div class="map-badge" id="mapBadge">Load data to begin</div>
+    <div class="map-ctrl">
+      <span class="ctrl-lbl">Search radius</span>
+      <input type="range" id="radiusSlider" min="100" max="2000" step="50" value="500" style="flex:1;accent-color:var(--navy2)" oninput="onRadius(this.value)">
+      <span class="ctrl-val"><span id="radiusVal">500</span> km</span>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="panel panel-r">
+    <div class="sec">
+      <div class="sec-t">Selected emitter</div>
+      <div class="em-card">
+        <div class="em-name" id="emName">— No emitter selected —</div>
+        <div class="em-sub" id="emSub">Click an emitter on the map</div>
+        <div id="emPill" class="em-pill" style="display:none"></div>
+      </div>
+    </div>
+    <div class="sec" id="co2Sec" style="display:none">
+      <div class="sec-t">Filter emitters — CO₂ (t)</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">
+        <span style="font-size:11px;color:var(--g5);width:24px">Min</span>
+        <input type="range" id="co2MinS" min="0" max="100" value="0" step="1" style="flex:1;accent-color:var(--navy2)" oninput="syncSlider('min',this.value)">
+        <input type="number" id="co2MinN" style="width:68px;font-size:11px;padding:3px 5px;border:1px solid var(--g3);border-radius:5px;font-family:var(--font);text-align:right" oninput="syncNum('min',this.value)" onblur="clampNums()">
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:7px">
+        <span style="font-size:11px;color:var(--g5);width:24px">Max</span>
+        <input type="range" id="co2MaxS" min="0" max="100" value="100" step="1" style="flex:1;accent-color:var(--navy2)" oninput="syncSlider('max',this.value)">
+        <input type="number" id="co2MaxN" style="width:68px;font-size:11px;padding:3px 5px;border:1px solid var(--g3);border-radius:5px;font-family:var(--font);text-align:right" oninput="syncNum('max',this.value)" onblur="clampNums()">
+      </div>
+      <div style="display:flex;justify-content:space-between">
+        <span style="font-size:11px;font-weight:500;color:var(--navy)" id="co2Lbl">All emitters</span>
+        <span style="font-size:11px;color:var(--g4)" id="co2Cnt"></span>
+      </div>
+    </div>
+    <div class="sec" id="contSec" style="display:none">
+      <div class="sec-t">Filter by continent</div>
+      <div class="cont-btns" id="contBtns"></div>
+    </div>
+    <div class="sec" id="countrySec" style="display:none">
+      <div class="sec-t">Filter emitters by country</div>
+      <select id="countrySelect" class="filter-select" onchange="applyEmFilter()"><option value="">All countries</option></select>
+    </div>
+    <div class="sec" id="co2TypeSec" style="display:none">
+      <div class="sec-t">Filter offtakes — accepted CO₂ type</div>
+      <select id="co2TypeSelect" class="filter-select" onchange="applyOtFilter()"><option value="">All types</option></select>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">Load your data</div>
+      <div class="modal-sub">Upload files — columns auto-detected from headers</div>
+    </div>
+    <div class="modal-body">
+      <div class="up-cards">
+        <div class="up-card" id="card-em">
+          <div class="up-icon" style="background:#fff3eb">🏭</div>
+          <div class="up-text"><div class="up-label">Emitter Table</div><div class="up-file" id="fn-em"></div></div>
+          <input type="file" id="fileEm" accept=".xlsx,.xls,.csv" style="display:none" onchange="loadFile('emitters',this)">
+          <button class="up-btn" id="upbtn-em" onclick="document.getElementById('fileEm').click()">Choose file</button>
+        </div>
+        <div class="up-card" id="card-ot">
+          <div class="up-icon" style="background:#f0fdf4">💚</div>
+          <div class="up-text"><div class="up-label">Off take Table</div><div class="up-file" id="fn-ot"></div></div>
+          <input type="file" id="fileOt" accept=".xlsx,.xls,.csv" style="display:none" onchange="loadFile('offtakes',this)">
+          <button class="up-btn" id="upbtn-ot" onclick="document.getElementById('fileOt').click()">Choose file</button>
+        </div>
+        <div class="up-card" id="card-rt">
+          <div class="up-icon" style="background:#f5f3ff">🚂</div>
+          <div class="up-text"><div class="up-label">Rail Terminals Table</div><div class="up-file" id="fn-rt"></div></div>
+          <input type="file" id="fileRt" accept=".xlsx,.xls,.csv" style="display:none" onchange="loadFile('terminals',this)">
+          <button class="up-btn" id="upbtn-rt" onclick="document.getElementById('fileRt').click()">Choose file</button>
+        </div>
+      </div>
+      <div class="file-hint">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="5" stroke="#94a3b8" stroke-width="1.2"/><path d="M6 5v3M6 3.5v.5" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round"/></svg>
+        Accepts .xlsx, .xls and .csv — first sheet used for Excel files
+      </div>
+      <div class="col-sec" id="colSec">
+        <div class="col-sec-t">Column mapping — auto-detected, fix if needed</div>
+        <div id="colGrid"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-p" onclick="applyData()">Apply & show map</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── SHAREPOINT CONFIG ──────────────────────────────────────────────────────
+// Fill these URLs to auto-load from SharePoint (get URL via Share → Copy link → add &download=1)
+const SP = { emitters:'', offtakes:'', terminals:'' };
+const AUTO_LOAD = false; // set to true once URLs are filled
+// ──────────────────────────────────────────────────────────────────────────
+
+const map = L.map('map',{zoomControl:true}).setView([50,10],4);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{
+  attribution:'© OpenStreetMap © CARTO',subdomains:'abcd',maxZoom:19
+}).addTo(map);
+
+let DATA={emitters:[],offtakes:[],terminals:[]};
+let RAW={emitters:null,offtakes:null,terminals:null};
+let COLS={
+  emitters:{lat:'',lng:'',name:'',id:'',co2:'',country:'',company:'',activity:'',totalCo2:'',biogenicCo2:'',biogenicShare:'',capturableHigh:''},
+  offtakes:{lat:'',lng:'',name:'',co2:'',type:'',nature:'',subtype:'',product:'',specificProduct:'',startYear:'',maturity:'',acceptedCo2:''},
+  terminals:{lat:'',lng:'',name:''}
+};
+let selEm=null,selOt=null,radCircle=null;
+const MK={emitters:[],offtakes:[],terminals:[]};
+let _r1P=[],_r1M=[],_r2P=[],_r2M=[],_r3P=[],_r3M=[],_r4P=null,_r4M=[],_r5P=null;
+let _co2Min=0,_co2Max=1,_fMin=0,_fMax=1;
+let _conts=new Set(),_country='',_co2Type='';
+
+// ── UTILS ──────────────────────────────────────────────────────────────────
+function parseNum(v){
+  if(v===null||v===undefined||v==='')return null;
+  // Handle French number format: "260 000" → 260000, also handles commas
+  const cleaned=String(v).replace(/\s/g,'').replace(/,/g,'.');
+  const n=parseFloat(cleaned);
+  return isNaN(n)?null:n;
+}
+function fmtNum(v){
+  const n=parseNum(v);
+  if(n===null)return null;
+  return n.toLocaleString();
+}
+
+function hav(a,b,c,d){
+  const R=6371,r=Math.PI/180,dl=(c-a)*r,dn=(d-b)*r;
+  const x=Math.sin(dl/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(dn/2)**2;
+  return Math.round(R*2*Math.asin(Math.sqrt(x)));
+}
+function nearRT(lat,lng){
+  if(!DATA.terminals.length)return null;
+  let best=null,bd=Infinity;
+  DATA.terminals.forEach(t=>{const d=hav(lat,lng,t.lat,t.lng);if(d<bd){bd=d;best=t;}});
+  return{terminal:best,dist:bd};
+}
+function fmt(v){return v>=1e6?(v/1e6).toFixed(2)+'M':v>=1000?(v/1000).toFixed(1)+'k':Math.round(v)+''}
+function clearLayer(arr){arr.forEach(x=>map.removeLayer(x));arr.length=0;}
+
+// ── ICONS ──────────────────────────────────────────────────────────────────
+function emIcon(state){
+  if(state==='sel')return L.divIcon({className:'',html:`<div style="width:22px;height:22px;background:#ea580c;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 3px #ea580c,0 3px 10px rgba(234,88,12,.5)"></div>`,iconSize:[22,22],iconAnchor:[11,11]});
+  return L.divIcon({className:'',html:`<div style="width:15px;height:15px;background:#ea580c;border-radius:50%;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(234,88,12,.4)"></div>`,iconSize:[15,15],iconAnchor:[7.5,7.5]});
+}
+function otIcon(active,type,nature){
+  const isHub=(nature||'').toLowerCase().includes('transport hub');
+  const isOff=(type||'').toLowerCase().includes('offshore');
+  const star='M12,2L14.5,9.5L22,9.5L16,14L18.5,21.5L12,17L5.5,21.5L8,14L2,9.5L9.5,9.5Z';
+  if(isHub){
+    const s=active?22:15,g=active?'filter:drop-shadow(0 0 5px rgba(0,200,83,.8))':'opacity:.6';
+    return L.divIcon({className:'',html:`<div style="${g}"><svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${star}" fill="#00c853" stroke="#fff" stroke-width="1.5"/></svg></div>`,iconSize:[s,s],iconAnchor:[s/2,s/2]});
+  }
+  if(isOff){
+    const s=active?13:10,c=active?'#00e676':'#4caf50',g=active?`box-shadow:0 0 0 2px #00c853`:'opacity:.5';
+    return L.divIcon({className:'',html:`<div style="width:${s}px;height:${s}px;background:${c};transform:rotate(45deg);border:2px solid #fff;${g}"></div>`,iconSize:[s,s],iconAnchor:[s/2,s/2]});
+  }
+  const s=active?14:10,c=active?'#00e676':'#4caf50',g=active?`box-shadow:0 0 0 2px #00c853,0 2px 8px rgba(0,230,118,.6)`:'opacity:.5';
+  return L.divIcon({className:'',html:`<div style="width:${s}px;height:${s}px;background:${c};border-radius:50%;border:2.5px solid #fff;${g}"></div>`,iconSize:[s,s],iconAnchor:[s/2,s/2]});
+}
+function rtIcon(state){
+  if(state==='hi')return L.divIcon({className:'',html:`<div style="width:14px;height:14px;background:#ff6f00;transform:rotate(45deg);border:2.5px solid #fff;box-shadow:0 0 0 2px #ff6f00,0 2px 10px rgba(255,111,0,.5)"></div>`,iconSize:[14,14],iconAnchor:[7,7]});
+  return L.divIcon({className:'',html:`<div style="width:10px;height:10px;background:#1565c0;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(21,101,192,.4)"></div>`,iconSize:[10,10],iconAnchor:[5,5]});
+}
+
+// ── DRAW ───────────────────────────────────────────────────────────────────
+function drawAll(){
+  ['emitters','offtakes','terminals'].forEach(k=>{MK[k].forEach(m=>map.removeLayer(m));MK[k]=[];});
+
+  DATA.terminals.forEach(t=>{
+    const m=L.marker([t.lat,t.lng],{icon:rtIcon('def')}).addTo(map);
+    m.setOpacity(0);
+    m.bindTooltip(t.name||'Terminal',{direction:'top'});
+    MK.terminals.push(m);
+  });
+
+  DATA.offtakes.forEach((ot,i)=>{
+    const m=L.marker([ot.lat,ot.lng],{icon:otIcon(true,ot.type,ot.nature)}).addTo(map);
+    const rtt=nearRT(ot.lat,ot.lng);
+    const tip=`<div style="font-family:var(--font);font-size:12px;min-width:180px">
+      <div style="font-weight:600;margin-bottom:4px;color:#1e293b">${ot.name||'Offtake'}</div>
+      ${ot.nature?`<div style="color:#64748b;font-size:11px"><b>Nature:</b> ${ot.nature}</div>`:''}
+      ${ot.subtype?`<div style="color:#64748b;font-size:11px"><b>Subtype:</b> ${ot.subtype}</div>`:''}
+      ${ot.product?`<div style="color:#64748b;font-size:11px"><b>Product:</b> ${ot.product}</div>`:''}
+      ${ot.specificProduct?`<div style="color:#64748b;font-size:11px"><b>Specific:</b> ${ot.specificProduct}</div>`:''}
+      ${ot.startYear?`<div style="color:#64748b;font-size:11px"><b>Start:</b> ${ot.startYear}</div>`:''}
+      ${ot.maturity?`<div style="color:#64748b;font-size:11px"><b>Maturity:</b> ${ot.maturity}</div>`:''}
+      ${ot.acceptedCo2?`<div style="color:#64748b;font-size:11px"><b>Accepted CO₂:</b> ${ot.acceptedCo2}</div>`:''}
+    </div>`;
+    m.bindTooltip(tip,{direction:'top',opacity:1,className:'rich-tip'});
+    if(_co2Type&&ot.acceptedCo2!==_co2Type)m.setOpacity(0);
+    MK.offtakes.push(m);
+  });
+
+  DATA.emitters.forEach((em,i)=>{
+    const m=L.marker([em.lat,em.lng],{icon:emIcon('def')}).addTo(map);
+    const tip=`<div style="font-family:var(--font);font-size:12px;min-width:180px">
+      <div style="font-weight:600;margin-bottom:4px;color:#1e293b">${em.name||em.id||'Emitter'}</div>
+      ${em.company?`<div style="color:#64748b;font-size:11px"><b>Company:</b> ${em.company}</div>`:''}
+      ${em.activity?`<div style="color:#64748b;font-size:11px"><b>Activity:</b> ${em.activity}</div>`:''}
+      ${em.country?`<div style="color:#64748b;font-size:11px"><b>Country:</b> ${em.country}</div>`:''}
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:5px 0">
+      ${em.co2&&parseNum(em.co2)!==null?`<div style="color:#ea580c;font-size:11px"><b>Capturable CO₂:</b> ${fmtNum(em.co2)} t</div>`:''}
+      ${em.capturableHigh&&parseNum(em.capturableHigh)!==null?`<div style="color:#ea580c;font-size:11px"><b>Capturable CO₂ (high):</b> ${fmtNum(em.capturableHigh)} t</div>`:''}
+      ${em.totalCo2&&parseNum(em.totalCo2)!==null?`<div style="color:#64748b;font-size:11px"><b>Total CO₂:</b> ${fmtNum(em.totalCo2)} t</div>`:''}
+      ${em.biogenicCo2&&parseNum(em.biogenicCo2)!==null?`<div style="color:#64748b;font-size:11px"><b>Biogenic CO₂:</b> ${fmtNum(em.biogenicCo2)} t</div>`:''}
+      ${em.biogenicShare?`<div style="color:#64748b;font-size:11px"><b>Biogenic share:</b> ${em.biogenicShare}</div>`:''}
+    </div>`;
+    m.bindTooltip(tip,{direction:'top',opacity:1,className:'rich-tip'});
+    m.on('click',e=>{e.originalEvent._mk=true;selectEm(em,i);});
+    MK.emitters.push(m);
+  });
+
+  if(DATA.emitters.length){
+    const lats=DATA.emitters.map(e=>e.lat),lngs=DATA.emitters.map(e=>e.lng);
+    map.fitBounds([[Math.min(...lats)-2,Math.min(...lngs)-2],[Math.max(...lats)+2,Math.max(...lngs)+2]]);
+  }
+  document.getElementById('mapBadge').textContent=`${DATA.emitters.length} emitters · ${DATA.offtakes.length} offtakes · ${DATA.terminals.length} terminals`;
+}
+
+// ── SELECT EMITTER ─────────────────────────────────────────────────────────
+function selectEm(em,idx){
+  selEm=em; selOt=null;
+  clearRouteLines();
+  MK.emitters.forEach((m,i)=>{m.setIcon(i===idx?emIcon('sel'):emIcon('def'));m.setOpacity(i===idx?1:0);});
+  document.getElementById('emName').textContent=em.name||em.id||'Emitter';
+  document.getElementById('emSub').textContent=`${em.id||''} · ${em.lat?.toFixed(4)}°, ${em.lng?.toFixed(4)}°`;
+  const pill=document.getElementById('emPill');
+  const _pv=parseNum(em.co2);if(_pv!==null){pill.textContent='CO₂: '+_pv.toLocaleString()+' t';pill.style.display='inline-flex';}
+  else pill.style.display='none';
+  const rte=nearRT(em.lat,em.lng);
+  if(rte){document.getElementById('rtEName').textContent=rte.terminal.name||'Terminal';document.getElementById('rtEKm').textContent=rte.dist+' km';}
+  document.getElementById('rtOName').textContent='—';
+  document.getElementById('rtOKm').textContent='Select an offtake';
+  document.getElementById('routesPanel').style.display='none';
+  updateRadius();
+}
+
+// ── RADIUS ─────────────────────────────────────────────────────────────────
+function onRadius(v){document.getElementById('radiusVal').textContent=v;updateRadius();}
+function updateRadius(){
+  if(!selEm)return;
+  const r=parseInt(document.getElementById('radiusSlider').value);
+  if(radCircle)map.removeLayer(radCircle);
+  radCircle=L.circle([selEm.lat,selEm.lng],{radius:r*1000,color:'#1b3a6b',weight:1.5,fillColor:'#1b3a6b',fillOpacity:.06,dashArray:'6 4'}).addTo(map);
+  const within=DATA.offtakes.map(ot=>({...ot,dist:hav(selEm.lat,selEm.lng,ot.lat,ot.lng)}))
+    .filter(x=>x.dist<=r&&(!_co2Type||x.acceptedCo2===_co2Type)).sort((a,b)=>a.dist-b.dist);
+  MK.offtakes.forEach((m,i)=>{
+    const ot=DATA.offtakes[i];
+    const d=hav(selEm.lat,selEm.lng,ot.lat,ot.lng);
+    const tPass=!_co2Type||ot.acceptedCo2===_co2Type;
+    m.setOpacity(tPass?1:0);
+    if(tPass)m.setIcon(otIcon(d<=r,ot.type,ot.nature));
+  });
+  const rte=nearRT(selEm.lat,selEm.lng);
+  MK.terminals.forEach((m,i)=>{
+    const t=DATA.terminals[i];if(!t)return;
+    const d=hav(selEm.lat,selEm.lng,t.lat,t.lng);
+    if(rte&&t.name===rte.terminal.name){m.setIcon(rtIcon('hi'));m.setOpacity(1);}
+    else if(d<=r){m.setIcon(rtIcon('def'));m.setOpacity(0.5);}
+    else m.setOpacity(0);
+  });
+  document.getElementById('otCount').textContent=within.length;
+  document.getElementById('mapBadge').textContent=`${within.length} offtake${within.length!==1?'s':''} within ${r} km`;
+  renderOtList(within);
+}
+
+// ── OT LIST ────────────────────────────────────────────────────────────────
+function renderOtList(list){
+  const el=document.getElementById('otList');
+  if(!list.length){el.innerHTML=`<div class="hint-box"><svg class="hint-icon" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="2"/><path d="M10 18h16M18 10l8 8-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>No offtakes in this radius</div>`;return;}
+  el.innerHTML=list.map(ot=>`
+    <div class="ot-row" id="otr-${ot._idx}" onclick="selectOT(${ot._idx})">
+      <div style="width:9px;height:9px;border-radius:50%;background:#16a34a;flex-shrink:0"></div>
+      <div class="ot-info">
+        <div class="ot-name">${ot.name||'Offtake'}${ot.nature?.toLowerCase().includes('transport hub')?'<span style="font-size:9px;background:#dcfce7;color:#16a34a;border:1px solid #86efac;padding:1px 5px;border-radius:3px;font-weight:600;margin-left:4px">HUB</span>':''}</div>
+        <div class="ot-meta">${ot.type||''}${ot.type&&ot.acceptedCo2?' · ':''} ${ot.acceptedCo2||''}</div>
+      </div>
+      <div class="ot-right">
+        <div class="ot-km">${ot.dist} km</div>
+        ${ot.co2?`<div class="ot-co2">${Number(ot.co2).toLocaleString()} t/yr</div>`:''}
+      </div>
+    </div>`).join('');
+}
+
+// ── SELECT OFFTAKE ─────────────────────────────────────────────────────────
+function selectOT(idx){
+  selOt=DATA.offtakes.find(o=>o._idx===idx);
+  if(!selOt)return;
+  document.querySelectorAll('.ot-row').forEach(r=>r.classList.remove('sel'));
+  document.getElementById('otr-'+idx)?.classList.add('sel');
+  const rto=nearRT(selOt.lat,selOt.lng);
+  document.getElementById('rtOName').textContent=rto?.terminal?.name||'—';
+  document.getElementById('rtOKm').textContent=(rto?.dist||'?')+' km';
+  const rte=nearRT(selEm.lat,selEm.lng);
+  const r2=parseInt(document.getElementById('radiusSlider').value);
+  MK.terminals.forEach((m,i)=>{
+    const t=DATA.terminals[i];if(!t)return;
+    const isE=rte&&t.name===rte.terminal.name,isO=rto&&t.name===rto.terminal.name;
+    const d=hav(selEm.lat,selEm.lng,t.lat,t.lng);
+    if(isE||isO){m.setIcon(rtIcon('hi'));m.setOpacity(1);}
+    else if(d<=r2){m.setIcon(rtIcon('def'));m.setOpacity(0.5);}
+    else m.setOpacity(0);
+  });
+  const d_em_ot=hav(selEm.lat,selEm.lng,selOt.lat,selOt.lng);
+  const d_em_rte=rte?.dist||0,d_rto_ot=rto?.dist||0;
+  const d_rte_rto=rte&&rto?hav(rte.terminal.lat,rte.terminal.lng,rto.terminal.lat,rto.terminal.lng):0;
+  const routes=[
+    {id:'R1',label:'Truck + Rail + Truck',path:'Em→RT(E)→RT(O)→OT',km:d_em_rte+d_rte_rto+d_rto_ot,color:'#2563eb',fn:'showR1'},
+    {id:'R2',label:'Truck + Rail',path:'Em→RT(E)→RT(O)',km:d_em_rte+d_rte_rto,color:'#d97706',fn:'showR2'},
+    {id:'R3',label:'Rail + Truck',path:'RT(E)→RT(O)→OT',km:d_rte_rto+d_rto_ot,color:'#16a34a',fn:'showR3'},
+    {id:'R4',label:'Full Rail',path:'RT(E)→RT(O)',km:d_rte_rto,color:'#7c3aed',fn:'showR4'},
+    {id:'R5',label:'Full Truck',path:'Em→OT direct',km:d_em_ot,color:'#dc2626',fn:'showR5'},
+  ];
+  const mx=Math.max(...routes.map(r=>r.km));
+  document.getElementById('routesPanel').style.display='block';
+  document.getElementById('routeRows').innerHTML=routes.map(r=>`
+    <div class="r-item clickable" onclick="${r.fn}()">
+      <div class="r-top">
+        <span class="r-badge" style="background:${r.color}">${r.id}</span>
+        <span class="r-desc">${r.label} · <span style="font-family:var(--mono);font-size:10px">${r.path}</span></span>
+        <div class="r-right"><div class="r-km" style="color:${r.color}">${r.km.toLocaleString()} km</div><div class="r-sub" id="sub-${r.id}">tap for details</div></div>
+      </div>
+      <div class="r-bar"><div class="r-fill" style="background:${r.color};width:${Math.round(r.km/mx*100)}%"></div></div>
+    </div>`).join('');
+}
+
+// ── ROUTE LINES ────────────────────────────────────────────────────────────
+function clearRouteLines(){
+  clearLayer(_r1P);clearLayer(_r1M);clearLayer(_r2P);clearLayer(_r2M);
+  clearLayer(_r3P);clearLayer(_r3M);clearLayer(_r4M);
+  if(_r4P){map.removeLayer(_r4P);_r4P=null;}
+  if(_r5P){map.removeLayer(_r5P);_r5P=null;}
+  map.closePopup();
+}
+
+function termMarker(latlng,label,color,arr){
+  const m=L.marker(latlng,{icon:L.divIcon({className:'',html:`<div style="display:flex;flex-direction:column;align-items:center;gap:3px"><div style="width:12px;height:12px;background:${color};transform:rotate(45deg);border:2px solid #fff;box-shadow:0 0 0 2px ${color}"></div><div style="background:#fff;border:1.5px solid ${color};border-radius:4px;padding:2px 7px;font-size:10px;font-weight:600;color:${color};white-space:nowrap">${label}</div></div>`,iconSize:[130,40],iconAnchor:[65,6]})}).addTo(map);
+  arr.push(m);
+}
+
+function truckCost(km){const t=((240+km*1)/25).toFixed(1);return{t,full:(parseFloat(t)+15).toFixed(1)};}
+function railCost(km){
+  const d=parseFloat(km);
+  const loaded=d<=60?1400:1400+(d-60)*5;
+  const empty=d<=100?400:400+(d-100)*1;
+  const t=((loaded+empty+1750)/62).toFixed(1);
+  return{loaded,empty,t,full:(parseFloat(t)+8).toFixed(1)};
+}
+
+async function fetchOSRM(lng1,lat1,lng2,lat2){
+  const res=await fetch(`https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=full&geometries=geojson`);
+  const d=await res.json();
+  if(d.code!=='Ok'||!d.routes?.length)throw new Error('no route');
+  return d.routes[0];
+}
+async function fetchBRouter(lon1,lat1,lon2,lat2){
+  const res=await fetch(`https://brouter.de/brouter?lonlats=${lon1},${lat1}|${lon2},${lat2}&profile=rail&alternativeidx=0&format=geojson`);
+  if(!res.ok)throw new Error('brouter error');
+  const g=await res.json();
+  const f=g.features?.[0];if(!f)throw new Error('no feature');
+  return f;
+}
+
+async function showR5(){
+  if(!selEm||!selOt)return;
+  clearRouteLines();
+  const lbl=document.getElementById('sub-R5');
+  if(lbl)lbl.textContent='fetching...';
+  try{
+    const rt=await fetchOSRM(selEm.lng,selEm.lat,selOt.lng,selOt.lat);
+    const km=(rt.distance/1000).toFixed(1);
+    const min=Math.round(rt.duration/60);
+    const time=Math.floor(min/60)>0?`${Math.floor(min/60)}h ${min%60}m`:`${min}m`;
+    const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]);
+    _r5P=L.polyline(coords,{color:'#dc2626',weight:4,opacity:.85}).addTo(map);
+    map.fitBounds(_r5P.getBounds(),{padding:[40,40]});
+    const cost=truckCost(parseFloat(km));
+    const mid=coords[Math.floor(coords.length/2)];
+    L.popup({closeButton:false}).setLatLng(mid).setContent(`<div style="font-family:var(--font);font-size:12px;font-weight:500;line-height:1.8">🚛 Road: <b>${km} km</b> · ${time}<hr style="border:none;border-top:1px solid #e2e8f0;margin:4px 0"><span style="font-size:11px">Transport: <b>${cost.t} €/tCO₂</b></span><br><span style="font-size:11px">Storage: <b>15 €/tCO₂</b></span><br><span style="color:#dc2626;font-weight:600">Full cost: ${cost.full} €/tCO₂</span></div>`).openOn(map);
+    if(lbl)lbl.innerHTML=`<span style="color:#dc2626;font-weight:600">${km} km road · ${cost.full} €/tCO₂</span>`;
+  }catch{if(lbl)lbl.textContent='road route unavailable';}
+}
+
+async function showR4(){
+  if(!selEm||!selOt)return;
+  clearRouteLines();
+  const rte=nearRT(selEm.lat,selEm.lng),rto=nearRT(selOt.lat,selOt.lng);
+  if(!rte||!rto)return;
+  const ptE=[rte.terminal.lat,rte.terminal.lng],ptO=[rto.terminal.lat,rto.terminal.lng];
+  const lbl=document.getElementById('sub-R4');
+  if(lbl)lbl.textContent='fetching rail...';
+  let km;
+  try{
+    const f=await fetchBRouter(ptE[1],ptE[0],ptO[1],ptO[0]);
+    const coords=f.geometry.coordinates.map(c=>[c[1],c[0]]);
+    km=f.properties['track-length']?(f.properties['track-length']/1000).toFixed(1):hav(ptE[0],ptE[1],ptO[0],ptO[1]);
+    const time=f.properties['total-time']?`${Math.floor(f.properties['total-time']/3600)}h ${Math.round((f.properties['total-time']%3600)/60)}m`:'';
+    _r4P=L.polyline(coords,{color:'#7c3aed',weight:4,opacity:.9,dashArray:'10 5'}).addTo(map);
+    map.fitBounds(_r4P.getBounds(),{padding:[60,60]});
+    const cost=railCost(km);
+    const mid=coords[Math.floor(coords.length/2)];
+    L.popup({closeButton:false}).setLatLng(mid).setContent(`<div style="font-family:var(--font);font-size:12px;font-weight:500;line-height:1.8">🚂 Rail: <b>${Number(km).toLocaleString()} km</b>${time?' · '+time:''}<br><span style="font-size:10px;color:#64748b">${rte.terminal.name||'RT-E'} → ${rto.terminal.name||'RT-O'}</span><hr style="border:none;border-top:1px solid #e2e8f0;margin:4px 0"><span style="font-size:11px">Loaded: <b>${cost.loaded.toLocaleString()} €/wagon</b></span><br><span style="font-size:11px">Empty return: <b>${cost.empty.toLocaleString()} €/wagon</b></span><br><span style="font-size:11px">Transport: <b>${cost.t} €/tCO₂</b></span><br><span style="color:#7c3aed;font-weight:600">Full cost: ${cost.full} €/tCO₂</span></div>`).openOn(map);
+    if(lbl)lbl.innerHTML=`<span style="color:#7c3aed;font-weight:600">${Number(km).toLocaleString()} km rail · ${cost.full} €/tCO₂</span>`;
+  }catch{
+    km=hav(ptE[0],ptE[1],ptO[0],ptO[1]);
+    _r4P=L.polyline([ptE,ptO],{color:'#7c3aed',weight:4,opacity:.7,dashArray:'12 7'}).addTo(map);
+    map.fitBounds(L.latLngBounds([ptE,ptO]),{padding:[60,60]});
+    if(lbl)lbl.textContent='rail route unavailable';
+  }
+  termMarker(ptE,rte.terminal.name||'RT-E','#7c3aed',_r4M);
+  termMarker(ptO,rto.terminal.name||'RT-O','#7c3aed',_r4M);
+}
+
+async function showR3(){
+  if(!selEm||!selOt)return;
+  clearRouteLines();
+  const rte=nearRT(selEm.lat,selEm.lng),rto=nearRT(selOt.lat,selOt.lng);
+  if(!rte||!rto)return;
+  const ptE=[rte.terminal.lat,rte.terminal.lng],ptO=[rto.terminal.lat,rto.terminal.lng];
+  const lbl=document.getElementById('sub-R3');
+  if(lbl)lbl.textContent='fetching rail + truck...';
+  let railKm=null,truckKm=null;
+  await Promise.all([
+    (async()=>{try{const f=await fetchBRouter(ptE[1],ptE[0],ptO[1],ptO[0]);const coords=f.geometry.coordinates.map(c=>[c[1],c[0]]);railKm=f.properties['track-length']?(f.properties['track-length']/1000).toFixed(1):hav(ptE[0],ptE[1],ptO[0],ptO[1]);_r3P.push(L.polyline(coords,{color:'#7c3aed',weight:4,opacity:.9,dashArray:'10 5'}).addTo(map));}catch{railKm=hav(ptE[0],ptE[1],ptO[0],ptO[1]);_r3P.push(L.polyline([ptE,ptO],{color:'#7c3aed',weight:4,opacity:.7,dashArray:'12 7'}).addTo(map));}})(),
+    (async()=>{try{const rt=await fetchOSRM(ptO[1],ptO[0],selOt.lng,selOt.lat);truckKm=(rt.distance/1000).toFixed(1);const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]);_r3P.push(L.polyline(coords,{color:'#16a34a',weight:4,opacity:.85}).addTo(map));}catch{truckKm=hav(ptO[0],ptO[1],selOt.lat,selOt.lng);_r3P.push(L.polyline([ptO,[selOt.lat,selOt.lng]],{color:'#16a34a',weight:3,dashArray:'6 4'}).addTo(map));}})()
+  ]);
+  termMarker(ptE,rte.terminal.name||'RT-E','#7c3aed',_r3M);
+  termMarker(ptO,rto.terminal.name||'RT-O','#7c3aed',_r3M);
+  const all=_r3P.reduce((a,p)=>a.concat(p.getLatLngs().flat()),[]);
+  if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
+  const mid=_r3P[0]?.getLatLngs()[Math.floor(_r3P[0].getLatLngs().length/2)]||{lat:(ptE[0]+ptO[0])/2,lng:(ptE[1]+ptO[1])/2};
+  L.popup({closeButton:false}).setLatLng(mid).setContent(`<div style="font-family:var(--font);font-size:12px;font-weight:500;line-height:1.8">🚂 Rail (RT-E→RT-O): <b>${Number(railKm).toLocaleString()} km</b><br>🚛 Truck (RT-O→OT): <b>${Number(truckKm).toLocaleString()} km</b><hr style="border:none;border-top:1px solid #e2e8f0;margin:4px 0"><span style="color:#16a34a;font-weight:600">Total: ${(Number(railKm)+Number(truckKm)).toLocaleString()} km</span></div>`).openOn(map);
+  if(lbl)lbl.innerHTML=`<span style="color:#7c3aed;font-weight:600">${Number(railKm).toLocaleString()} km</span> + <span style="color:#16a34a;font-weight:600">${Number(truckKm).toLocaleString()} km</span>`;
+}
+
+async function showR2(){
+  if(!selEm||!selOt)return;
+  clearRouteLines();
+  const rte=nearRT(selEm.lat,selEm.lng),rto=nearRT(selOt.lat,selOt.lng);
+  if(!rte||!rto)return;
+  const ptE=[rte.terminal.lat,rte.terminal.lng],ptO=[rto.terminal.lat,rto.terminal.lng];
+  const lbl=document.getElementById('sub-R2');
+  if(lbl)lbl.textContent='fetching truck + rail...';
+  let truckKm=null,railKm=null;
+  await Promise.all([
+    (async()=>{try{const rt=await fetchOSRM(selEm.lng,selEm.lat,ptE[1],ptE[0]);truckKm=(rt.distance/1000).toFixed(1);const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]);_r2P.push(L.polyline(coords,{color:'#d97706',weight:4,opacity:.85}).addTo(map));}catch{truckKm=hav(selEm.lat,selEm.lng,ptE[0],ptE[1]);_r2P.push(L.polyline([[selEm.lat,selEm.lng],ptE],{color:'#d97706',weight:3,dashArray:'6 4'}).addTo(map));}})(),
+    (async()=>{try{const f=await fetchBRouter(ptE[1],ptE[0],ptO[1],ptO[0]);railKm=f.properties['track-length']?(f.properties['track-length']/1000).toFixed(1):hav(ptE[0],ptE[1],ptO[0],ptO[1]);const coords=f.geometry.coordinates.map(c=>[c[1],c[0]]);_r2P.push(L.polyline(coords,{color:'#7c3aed',weight:4,opacity:.9,dashArray:'10 5'}).addTo(map));}catch{railKm=hav(ptE[0],ptE[1],ptO[0],ptO[1]);_r2P.push(L.polyline([ptE,ptO],{color:'#7c3aed',weight:4,opacity:.7,dashArray:'12 7'}).addTo(map));}})()
+  ]);
+  termMarker(ptE,rte.terminal.name||'RT-E','#d97706',_r2M);
+  termMarker(ptO,rto.terminal.name||'RT-O','#7c3aed',_r2M);
+  const all=_r2P.reduce((a,p)=>a.concat(p.getLatLngs().flat()),[]);
+  if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
+  const mid=_r2P[0]?.getLatLngs()[Math.floor(_r2P[0].getLatLngs().length/2)]||{lat:(selEm.lat+ptE[0])/2,lng:(selEm.lng+ptE[1])/2};
+  L.popup({closeButton:false}).setLatLng(mid).setContent(`<div style="font-family:var(--font);font-size:12px;font-weight:500;line-height:1.8">🚛 Truck (Em→RT-E): <b>${Number(truckKm).toLocaleString()} km</b><br>🚂 Rail (RT-E→RT-O): <b>${Number(railKm).toLocaleString()} km</b><hr style="border:none;border-top:1px solid #e2e8f0;margin:4px 0"><span style="color:#d97706;font-weight:600">Total: ${(Number(truckKm)+Number(railKm)).toLocaleString()} km</span></div>`).openOn(map);
+  if(lbl)lbl.innerHTML=`<span style="color:#d97706;font-weight:600">${Number(truckKm).toLocaleString()} km truck</span> + <span style="color:#7c3aed;font-weight:600">${Number(railKm).toLocaleString()} km rail</span>`;
+}
+
+async function showR1(){
+  if(!selEm||!selOt)return;
+  clearRouteLines();
+  const rte=nearRT(selEm.lat,selEm.lng),rto=nearRT(selOt.lat,selOt.lng);
+  if(!rte||!rto)return;
+  const ptE=[rte.terminal.lat,rte.terminal.lng],ptO=[rto.terminal.lat,rto.terminal.lng];
+  const lbl=document.getElementById('sub-R1');
+  if(lbl)lbl.textContent='fetching 3 legs...';
+  let t1=null,rail=null,t2=null;
+  await Promise.all([
+    (async()=>{try{const rt=await fetchOSRM(selEm.lng,selEm.lat,ptE[1],ptE[0]);t1=(rt.distance/1000).toFixed(1);_r1P.push(L.polyline(rt.geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#2563eb',weight:4,opacity:.85}).addTo(map));}catch{t1=hav(selEm.lat,selEm.lng,ptE[0],ptE[1]);_r1P.push(L.polyline([[selEm.lat,selEm.lng],ptE],{color:'#2563eb',weight:3,dashArray:'6 4'}).addTo(map));}})(),
+    (async()=>{try{const f=await fetchBRouter(ptE[1],ptE[0],ptO[1],ptO[0]);rail=f.properties['track-length']?(f.properties['track-length']/1000).toFixed(1):hav(ptE[0],ptE[1],ptO[0],ptO[1]);_r1P.push(L.polyline(f.geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#7c3aed',weight:4,opacity:.9,dashArray:'10 5'}).addTo(map));}catch{rail=hav(ptE[0],ptE[1],ptO[0],ptO[1]);_r1P.push(L.polyline([ptE,ptO],{color:'#7c3aed',weight:4,opacity:.7,dashArray:'12 7'}).addTo(map));}})(),
+    (async()=>{try{const rt=await fetchOSRM(ptO[1],ptO[0],selOt.lng,selOt.lat);t2=(rt.distance/1000).toFixed(1);_r1P.push(L.polyline(rt.geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#2563eb',weight:4,opacity:.85}).addTo(map));}catch{t2=hav(ptO[0],ptO[1],selOt.lat,selOt.lng);_r1P.push(L.polyline([ptO,[selOt.lat,selOt.lng]],{color:'#2563eb',weight:3,dashArray:'6 4'}).addTo(map));}})()
+  ]);
+  termMarker(ptE,rte.terminal.name||'RT-E','#2563eb',_r1M);
+  termMarker(ptO,rto.terminal.name||'RT-O','#7c3aed',_r1M);
+  const all=_r1P.reduce((a,p)=>a.concat(p.getLatLngs().flat()),[]);
+  if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
+  const total=(Number(t1)+Number(rail)+Number(t2)).toFixed(1);
+  const mid=_r1P[1]?.getLatLngs()[Math.floor(_r1P[1].getLatLngs().length/2)]||{lat:(ptE[0]+ptO[0])/2,lng:(ptE[1]+ptO[1])/2};
+  L.popup({closeButton:false}).setLatLng(mid).setContent(`<div style="font-family:var(--font);font-size:12px;font-weight:500;line-height:1.8">🚛 Truck (Em→RT-E): <b>${Number(t1).toLocaleString()} km</b><br>🚂 Rail (RT-E→RT-O): <b>${Number(rail).toLocaleString()} km</b><br>🚛 Truck (RT-O→OT): <b>${Number(t2).toLocaleString()} km</b><hr style="border:none;border-top:1px solid #e2e8f0;margin:4px 0"><span style="color:#2563eb;font-weight:600">Total R1: ${Number(total).toLocaleString()} km</span></div>`).openOn(map);
+  if(lbl)lbl.innerHTML=`<span style="color:#2563eb;font-weight:600">${Number(t1).toLocaleString()}</span> + <span style="color:#7c3aed;font-weight:600">${Number(rail).toLocaleString()}</span> + <span style="color:#2563eb;font-weight:600">${Number(t2).toLocaleString()} km</span>`;
+}
+
+// ── RESET ──────────────────────────────────────────────────────────────────
+function resetAll(){
+  selEm=null;selOt=null;
+  if(radCircle){map.removeLayer(radCircle);radCircle=null;}
+  clearRouteLines();
+  MK.emitters.forEach(m=>{m.setIcon(emIcon('def'));m.setOpacity(1);});
+  MK.offtakes.forEach((m,i)=>{const ot=DATA.offtakes[i];m.setIcon(otIcon(true,ot?.type,ot?.nature));m.setOpacity(!_co2Type||ot?.acceptedCo2===_co2Type?1:0);});
+  MK.terminals.forEach(m=>{m.setIcon(rtIcon('def'));m.setOpacity(0);});
+  document.getElementById('emName').textContent='— No emitter selected —';
+  document.getElementById('emSub').textContent='Click an emitter on the map';
+  document.getElementById('emPill').style.display='none';
+  document.getElementById('rtEName').textContent='—';document.getElementById('rtEKm').textContent='';
+  document.getElementById('rtOName').textContent='—';document.getElementById('rtOKm').textContent='Select an offtake';
+  document.getElementById('otCount').textContent='0';
+  document.getElementById('otList').innerHTML=`<div class="hint-box"><svg class="hint-icon" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="2"/><path d="M18 10v10M18 24v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Click an emitter to see nearby offtakes</div>`;
+  document.getElementById('routesPanel').style.display='none';
+  if(DATA.emitters.length)document.getElementById('mapBadge').textContent=`${DATA.emitters.length} emitters · ${DATA.offtakes.length} offtakes · ${DATA.terminals.length} terminals`;
+}
+map.on('click',e=>{if(!e.originalEvent._mk&&selEm)resetAll();});
+
+// ── LEGEND ─────────────────────────────────────────────────────────────────
+function toggleLegend(){const b=document.getElementById('legBody'),a=document.getElementById('legArrow');const o=b.classList.toggle('open');a.textContent=o?'▼':'▲';}
+
+// ── FILTERS ────────────────────────────────────────────────────────────────
+function applyOtFilter(){
+  _co2Type=document.getElementById('co2TypeSelect')?.value||'';
+  MK.offtakes.forEach((m,i)=>{
+    const ot=DATA.offtakes[i];if(!ot)return;
+    const pass=!_co2Type||ot.acceptedCo2===_co2Type;
+    if(!pass){m.setOpacity(0);return;}
+    if(selEm){const r=parseInt(document.getElementById('radiusSlider').value);const d=hav(selEm.lat,selEm.lng,ot.lat,ot.lng);m.setIcon(otIcon(d<=r,ot.type,ot.nature));m.setOpacity(1);}
+    else{m.setIcon(otIcon(true,ot.type,ot.nature));m.setOpacity(1);}
+  });
+  if(selEm)updateRadius();
+}
+
+let _co2AbsMin=0,_co2AbsMax=1,_co2FMin=0,_co2FMax=1;
+function pct2v(p){return _co2AbsMin+(_co2AbsMax-_co2AbsMin)*p/100;}
+function v2pct(v){return Math.round((v-_co2AbsMin)/(_co2AbsMax-_co2AbsMin)*100);}
+function syncSlider(side,p){
+  let v=pct2v(parseInt(p));
+  if(side==='min'){_co2FMin=v;document.getElementById('co2MinN').value=Math.round(v);if(_co2FMin>_co2FMax){_co2FMax=_co2FMin;document.getElementById('co2MaxS').value=p;document.getElementById('co2MaxN').value=Math.round(v);}}
+  else{_co2FMax=v;document.getElementById('co2MaxN').value=Math.round(v);if(_co2FMax<_co2FMin){_co2FMin=_co2FMax;document.getElementById('co2MinS').value=p;document.getElementById('co2MinN').value=Math.round(v);}}
+  applyEmFilter();
+}
+function syncNum(side,raw){
+  let v=Math.max(_co2AbsMin,Math.min(_co2AbsMax,parseFloat(raw)||0));
+  if(side==='min'){_co2FMin=v;document.getElementById('co2MinS').value=v2pct(v);if(_co2FMin>_co2FMax){_co2FMax=v;document.getElementById('co2MaxS').value=v2pct(v);document.getElementById('co2MaxN').value=Math.round(v);}}
+  else{_co2FMax=v;document.getElementById('co2MaxS').value=v2pct(v);if(_co2FMax<_co2FMin){_co2FMin=v;document.getElementById('co2MinS').value=v2pct(v);document.getElementById('co2MinN').value=Math.round(v);}}
+  applyEmFilter();
+}
+function clampNums(){
+  const a=Math.max(_co2AbsMin,Math.min(_co2AbsMax,parseFloat(document.getElementById('co2MinN').value)||_co2AbsMin));
+  const b=Math.max(_co2AbsMin,Math.min(_co2AbsMax,parseFloat(document.getElementById('co2MaxN').value)||_co2AbsMax));
+  _co2FMin=Math.min(a,b);_co2FMax=Math.max(a,b);
+  document.getElementById('co2MinN').value=Math.round(_co2FMin);document.getElementById('co2MaxN').value=Math.round(_co2FMax);
+  document.getElementById('co2MinS').value=v2pct(_co2FMin);document.getElementById('co2MaxS').value=v2pct(_co2FMax);
+  applyEmFilter();
+}
+function applyEmFilter(){
+  _country=document.getElementById('countrySelect')?.value||'';
+  let vis=0;
+  MK.emitters.forEach((m,i)=>{
+    const em=DATA.emitters[i];
+    const v=parseNum(em.co2)||0;
+    const co2ok=v>=_co2FMin&&v<=_co2FMax;
+    const contOk=!em._continent||_conts.size===0||_conts.has(em._continent);
+    const cntOk=!_country||em.country===_country;
+    const show=co2ok&&contOk&&cntOk;
+    if(show){if(selEm){m.setOpacity(selEm._idx===i?1:0);}else{m.setIcon(emIcon('def'));m.setOpacity(1);}vis++;}
+    else m.setOpacity(0);
+  });
+  document.getElementById('co2Lbl').textContent=fmt(_co2FMin)+' – '+fmt(_co2FMax)+' t';
+  document.getElementById('co2Cnt').textContent=vis+' emitter'+(vis!==1?'s':'');
+}
+function toggleCont(c){
+  const id='cb-'+c.replace(/ /g,'_');const btn=document.getElementById(id);
+  if(_conts.has(c)){_conts.delete(c);btn.style.background='transparent';btn.style.color=btn.dataset.color;}
+  else{_conts.add(c);btn.style.background=btn.dataset.color;btn.style.color='#fff';}
+  applyEmFilter();
+}
+function guessContinent(country){
+  const lc=country.toLowerCase();
+  const eu=['france','germany','spain','italy','netherlands','belgium','sweden','norway','denmark','finland','poland','austria','switzerland','portugal','czech','hungary','romania','bulgaria','greece','slovakia','croatia','slovenia','estonia','latvia','lithuania','luxembourg','ireland','united kingdom','uk','england','scotland','wales'];
+  const as=['china','india','japan','korea','indonesia','thailand','vietnam','malaysia','philippines','pakistan','bangladesh','iran','iraq','saudi','turkey','israel','uae','qatar','singapore','taiwan'];
+  const af=['nigeria','south africa','kenya','ethiopia','egypt','ghana','tanzania','morocco','algeria','angola','mozambique','cameroon'];
+  const na=['united states','usa','canada','mexico'];
+  const sa=['brazil','argentina','colombia','chile','peru','venezuela'];
+  const oc=['australia','new zealand','papua'];
+  if(eu.some(x=>lc.includes(x)))return'Europe';
+  if(as.some(x=>lc.includes(x)))return'Asia';
+  if(af.some(x=>lc.includes(x)))return'Africa';
+  if(na.some(x=>lc.includes(x)))return'North America';
+  if(sa.some(x=>lc.includes(x)))return'South America';
+  if(oc.some(x=>lc.includes(x)))return'Oceania';
+  return'';
+}
+
+// ── INIT FILTERS ───────────────────────────────────────────────────────────
+function initFilters(){
+  // CO2 slider
+  const vals=DATA.emitters.map(e=>parseNum(e.co2)||0).filter(v=>v>0);
+  if(vals.length){
+    _co2AbsMin=Math.min(...vals);_co2AbsMax=Math.max(...vals);
+    _co2FMin=_co2AbsMin;_co2FMax=_co2AbsMax;
+    document.getElementById('co2MinS').value=0;document.getElementById('co2MaxS').value=100;
+    document.getElementById('co2MinN').value=Math.round(_co2AbsMin);document.getElementById('co2MaxN').value=Math.round(_co2AbsMax);
+    document.getElementById('co2Lbl').textContent=fmt(_co2AbsMin)+' – '+fmt(_co2AbsMax)+' t';
+    document.getElementById('co2Cnt').textContent=DATA.emitters.length+' emitters';
+    document.getElementById('co2Sec').style.display='block';
+  }
+  // Continent
+  const cMap={};const raw0=RAW.emitters?.[0]||{};
+  const headers=Object.keys(raw0);
+  const cCol=headers.find(h=>h.toLowerCase().includes('continent'));
+  const ctCol=headers.find(h=>h.toLowerCase().includes('country'));
+  DATA.emitters.forEach((em,i)=>{
+    const row=RAW.emitters?.[i];
+    let c='';
+    if(cCol&&row?.[cCol])c=row[cCol].trim();
+    else if(ctCol&&row?.[ctCol])c=guessContinent(row[ctCol]);
+    em._continent=c||'Unknown';
+    if(c)cMap[c]=(cMap[c]||0)+1;
+  });
+  const conts=Object.keys(cMap).sort();
+  if(conts.length){
+    _conts=new Set(conts);
+    const colors={'Europe':'#1b3a6b','Asia':'#7c3aed','Africa':'#d97706','North America':'#dc2626','South America':'#16a34a','Oceania':'#0891b2','Unknown':'#94a3b8'};
+    document.getElementById('contBtns').innerHTML=conts.map(c=>{const col=colors[c]||'#64748b';return`<button id="cb-${c.replace(/ /g,'_')}" data-color="${col}" onclick="toggleCont('${c}')" style="padding:4px 10px;border-radius:20px;font-size:11px;font-weight:500;cursor:pointer;font-family:var(--font);border:1.5px solid ${col};background:${col};color:#fff">${c} <span style="opacity:.7;font-size:10px">${cMap[c]}</span></button>`;}).join('');
+    document.getElementById('contSec').style.display='block';
+  }
+  // Country
+  const countries=[...new Set(DATA.emitters.map(e=>e.country).filter(Boolean))].sort();
+  if(countries.length){
+    document.getElementById('countrySelect').innerHTML='<option value="">All countries</option>'+countries.map(c=>`<option value="${c}">${c}</option>`).join('');
+    document.getElementById('countrySec').style.display='block';
+  }
+  // Accepted CO2 type
+  const types=[...new Set(DATA.offtakes.map(o=>o.acceptedCo2).filter(Boolean))].sort();
+  if(types.length){
+    document.getElementById('co2TypeSelect').innerHTML='<option value="">All types</option>'+types.map(t=>`<option value="${t}">${t}</option>`).join('');
+    document.getElementById('co2TypeSec').style.display='block';
+  }
+}
+
+// ── MODAL & FILE LOADING ───────────────────────────────────────────────────
+function openModal(){document.getElementById('modalBg').classList.remove('hidden');}
+function closeModal(){document.getElementById('modalBg').classList.add('hidden');}
+document.getElementById('modalBg').addEventListener('click',e=>{if(e.target===document.getElementById('modalBg'))closeModal();});
+
+function guessCol(headers,candidates){
+  for(const c of candidates){
+    const cClean=c.toLowerCase().replace(/[^a-z0-9]/g,'');
+    const f=headers.find(h=>{
+      const hClean=h.toLowerCase().replace(/[^a-z0-9]/g,'');
+      return hClean===cClean||hClean.includes(cClean)||cClean.includes(hClean);
+    });
+    if(f)return f;
+  }
+  return '';
+}
+
+function loadFile(type,input){
+  const file=input.files[0];if(!file)return;
+  const reader=new FileReader();
+  const isXL=file.name.match(/\.(xlsx|xls)$/i);
+  reader.onload=function(e){
+    let data=[];
+    if(isXL){const wb=XLSX.read(e.target.result,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];data=XLSX.utils.sheet_to_json(ws,{defval:''});}
+    else{const lines=e.target.result.split('\n').filter(l=>l.trim());const hdrs=lines[0].split(',').map(h=>h.trim().replace(/^"|"$/g,''));data=lines.slice(1).map(line=>{const vals=line.split(',').map(v=>v.trim().replace(/^"|"$/g,''));const row={};hdrs.forEach((h,i)=>row[h]=vals[i]||'');return row;});}
+    RAW[type]=data;
+    const headers=Object.keys(data[0]||{});
+    if(type==='emitters'){COLS.emitters.lat=guessCol(headers,['latitude','lat']);COLS.emitters.lng=guessCol(headers,['longitude','long','lng']);COLS.emitters.name=guessCol(headers,['facility name','facilityname','name']);COLS.emitters.id=guessCol(headers,['facility id','facilityid','id']);COLS.emitters.co2=guessCol(headers,['capturable co2 emissions [tonnes]','capturable co2','co2 emissions','co2','emissions']);COLS.emitters.country=guessCol(headers,['country name','countryname','country']);COLS.emitters.company=guessCol(headers,['company name','companyname','company']);COLS.emitters.activity=guessCol(headers,['activity hierarchy','activity','sector']);COLS.emitters.totalCo2=guessCol(headers,['latest total co2 emissions','total co2','total emissions']);COLS.emitters.biogenicCo2=guessCol(headers,['latest biogenic co2 emissions','biogenic co2','biogenic emissions']);COLS.emitters.biogenicShare=guessCol(headers,['latest biogenic co2 share','biogenic share','biogenic co2 share']);COLS.emitters.capturableHigh=guessCol(headers,['capturable co2 emissions [tonnes] - higher complexity','higher complexity','capturable higher']);}
+    else if(type==='offtakes'){COLS.offtakes.lat=guessCol(headers,['latitude','lat']);COLS.offtakes.lng=guessCol(headers,['longitude','long','lng']);COLS.offtakes.name=guessCol(headers,['company_name','company name','name','project']);COLS.offtakes.co2=guessCol(headers,['annual_co2','co2_demand','co2']);COLS.offtakes.type=guessCol(headers,['offtake_type','offtake type','type']);COLS.offtakes.nature=guessCol(headers,['offtake_nature','offtake nature','nature']);COLS.offtakes.subtype=guessCol(headers,['offtake_subtype','subtype']);COLS.offtakes.product=guessCol(headers,['product']);COLS.offtakes.specificProduct=guessCol(headers,['specific product','specific product(s)','specificproduct']);COLS.offtakes.startYear=guessCol(headers,['operation_start_year','start_year']);COLS.offtakes.maturity=guessCol(headers,['maturity_level','maturity']);COLS.offtakes.acceptedCo2=guessCol(headers,['accepted_co2_type','accepted co2','acceptedco2']);}
+    else{COLS.terminals.lat=guessCol(headers,['lat','latitude']);COLS.terminals.lng=guessCol(headers,['long','lng','longitude']);COLS.terminals.name=guessCol(headers,['operator / terminal name','terminal name','terminalname','name','operator']);}
+    // Update UI
+    const k={emitters:'em',offtakes:'ot',terminals:'rt'}[type];
+    document.getElementById('dot-'+k).classList.add('on');
+    const card=document.getElementById('card-'+k);if(card)card.classList.add('done');
+    const btn=document.getElementById('upbtn-'+k);if(btn){btn.textContent='✓ '+data.length.toLocaleString()+' rows';btn.classList.add('done');}
+    const fn=document.getElementById('fn-'+k);if(fn){fn.textContent=file.name;fn.style.display='block';}
+    buildColUI();
+  };
+  if(isXL)reader.readAsArrayBuffer(file);else reader.readAsText(file);
+}
+
+function buildColUI(){
+  const sec=document.getElementById('colSec');
+  const any=RAW.emitters||RAW.offtakes||RAW.terminals;
+  sec.classList.toggle('open',!!any);
+  const types=[
+    {key:'emitters',label:'Emitters',fields:[['lat','Latitude'],['lng','Longitude'],['name','Name'],['id','ID'],['co2','CO₂'],['country','Country'],['company','Company'],['activity','Activity']]},
+    {key:'offtakes',label:'Offtakes',fields:[['lat','Latitude'],['lng','Longitude'],['name','Name'],['co2','CO₂ demand'],['type','Type'],['nature','Nature'],['acceptedCo2','Accepted CO₂']]},
+    {key:'terminals',label:'Terminals',fields:[['lat','Latitude'],['lng','Longitude'],['name','Name']]},
+  ];
+  let html='';
+  types.forEach(t=>{
+    if(!RAW[t.key])return;
+    const headers=Object.keys(RAW[t.key][0]||{});
+    html+=`<div class="col-group"><div class="col-group-t">${t.label}</div><div class="col-grid">`;
+    t.fields.forEach(([f,l])=>{html+=`<div class="col-item"><label>${l}</label><select class="col-sel" onchange="COLS.${t.key}.${f}=this.value">${headers.map(h=>`<option value="${h}" ${COLS[t.key][f]===h?'selected':''}>${h}</option>`).join('')}</select></div>`;});
+    html+='</div></div>';
+  });
+  document.getElementById('colGrid').innerHTML=html;
+}
+
+function applyData(){
+  ['emitters','offtakes','terminals'].forEach(type=>{
+    if(!RAW[type])return;
+    const c=COLS[type];
+    DATA[type]=RAW[type].map((row,i)=>({
+      _idx:i,lat:parseFloat(row[c.lat]),lng:parseFloat(row[c.lng]),
+      name:row[c.name]||'',id:row[c.id]||String(i),co2:row[c.co2]||'',
+      type:type==='offtakes'?(row[c.type]||'').toLowerCase():'',
+      nature:type==='offtakes'?(row[c.nature]||'').toLowerCase():'',
+      subtype:type==='offtakes'?(row[c.subtype]||''):'',
+      product:type==='offtakes'?(row[c.product]||''):'',
+      specificProduct:type==='offtakes'?(row[c.specificProduct]||''):'',
+      startYear:type==='offtakes'?(row[c.startYear]||''):'',
+      maturity:type==='offtakes'?(row[c.maturity]||''):'',
+      acceptedCo2:type==='offtakes'?(row[c.acceptedCo2]||''):'',
+      country:type==='emitters'?(row[c.country]||''):'',
+      company:type==='emitters'?(row[c.company]||''):'',
+      activity:type==='emitters'?(row[c.activity]||''):'',
+      totalCo2:type==='emitters'?(row[c.totalCo2]||''):'',
+      biogenicCo2:type==='emitters'?(row[c.biogenicCo2]||''):'',
+      biogenicShare:type==='emitters'?(row[c.biogenicShare]||''):'',
+      capturableHigh:type==='emitters'?(row[c.capturableHigh]||''):'',
+    })).filter(r=>!isNaN(r.lat)&&!isNaN(r.lng)).map((r,i)=>({...r,_idx:i}));
+  });
+  closeModal();
+  drawAll();
+  setTimeout(initFilters,100);
+}
+
+// ── SHAREPOINT AUTO-LOAD ───────────────────────────────────────────────────
+async function spLoad(){
+  if(!AUTO_LOAD)return;
+  if(!SP.emitters||!SP.offtakes||!SP.terminals){console.warn('SP URLs not configured');return;}
+  document.getElementById('mapBadge').textContent='Loading from SharePoint...';
+  try{
+    const [em,ot,rt]=await Promise.all([SP.emitters,SP.offtakes,SP.terminals].map(async url=>{
+      const res=await fetch(url);if(!res.ok)throw new Error('fetch failed');
+      const buf=await res.arrayBuffer();
+      const wb=XLSX.read(buf,{type:'array'});
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+    }));
+    RAW.emitters=em;RAW.offtakes=ot;RAW.terminals=rt;
+    ['em','ot','rt'].forEach(k=>document.getElementById('dot-'+k).classList.add('on'));
+    // guess cols
+    const gh=(type,headers)=>{if(type==='emitters'){COLS.emitters.lat=guessCol(headers,['latitude','lat']);COLS.emitters.lng=guessCol(headers,['longitude','long','lng']);COLS.emitters.name=guessCol(headers,['facility name','facilityname','name']);COLS.emitters.id=guessCol(headers,['facility id','facilityid','id']);COLS.emitters.co2=guessCol(headers,['capturable co2 emissions [tonnes]','capturable co2','co2 emissions','co2','emissions']);COLS.emitters.country=guessCol(headers,['country name','countryname','country']);COLS.emitters.company=guessCol(headers,['company name','companyname','company']);COLS.emitters.activity=guessCol(headers,['activity hierarchy','activity','sector']);COLS.emitters.totalCo2=guessCol(headers,['latest total co2 emissions','total co2','total emissions']);COLS.emitters.biogenicCo2=guessCol(headers,['latest biogenic co2 emissions','biogenic co2','biogenic emissions']);COLS.emitters.biogenicShare=guessCol(headers,['latest biogenic co2 share','biogenic share','biogenic co2 share']);COLS.emitters.capturableHigh=guessCol(headers,['capturable co2 emissions [tonnes] - higher complexity','higher complexity','capturable higher']);}else if(type==='offtakes'){COLS.offtakes.lat=guessCol(headers,['latitude','lat']);COLS.offtakes.lng=guessCol(headers,['longitude','long','lng']);COLS.offtakes.name=guessCol(headers,['company_name','company name','name','project']);COLS.offtakes.co2=guessCol(headers,['annual_co2','co2_demand','co2']);COLS.offtakes.type=guessCol(headers,['offtake_type','offtake type','type']);COLS.offtakes.nature=guessCol(headers,['offtake_nature','offtake nature','nature']);COLS.offtakes.subtype=guessCol(headers,['offtake_subtype','subtype']);COLS.offtakes.product=guessCol(headers,['product']);COLS.offtakes.specificProduct=guessCol(headers,['specific product','specific product(s)']);COLS.offtakes.startYear=guessCol(headers,['operation_start_year','start_year']);COLS.offtakes.maturity=guessCol(headers,['maturity_level','maturity']);COLS.offtakes.acceptedCo2=guessCol(headers,['accepted_co2_type','accepted co2']);}else{COLS.terminals.lat=guessCol(headers,['lat','latitude']);COLS.terminals.lng=guessCol(headers,['long','lng','longitude']);COLS.terminals.name=guessCol(headers,['operator / terminal name','terminal name','name','operator']);}};
+    gh('emitters',Object.keys(em[0]||{}));gh('offtakes',Object.keys(ot[0]||{}));gh('terminals',Object.keys(rt[0]||{}));
+    applyData();
+  }catch(e){document.getElementById('mapBadge').textContent='SharePoint load failed — use Load data';console.error(e);}
+}
+window.addEventListener('load',()=>setTimeout(spLoad,500));
+
+window.selectOT=selectOT;
+</script>
+</body>
+</html>
